@@ -1,5 +1,6 @@
 """Catalog REST API for Bazar.com."""
 
+import os
 from contextlib import closing
 
 from flask import Flask, jsonify
@@ -110,4 +111,5 @@ def handle_http_error(error):
 
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=5001, threaded=True)
+    port = int(os.environ.get("CATALOG_PORT", "5001"))
+    app.run(host="0.0.0.0", port=port, threaded=True)

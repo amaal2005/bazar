@@ -1,0 +1,5 @@
+Catalog updates with a warm cache: n=30
+Cache begin mean: 2.232 ms
+Cache end mean:   1.472 ms
+Combined mean:    3.703 ms
+PASS: Each update invalidated the cache and the next read returned fresh stock.

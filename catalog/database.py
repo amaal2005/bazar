@@ -36,6 +36,9 @@ BOOKS = [
         10,
         3000,
     ),
+    (5, "How to finish Project 3 on time", "distributed systems", 10, 4500),
+    (6, "Why theory classes are so hard.", "undergraduate school", 10, 5500),
+    (7, "Spring in the Pioneer Valley", "undergraduate school", 10, 3500),
 ]
 
 

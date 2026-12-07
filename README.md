@@ -179,3 +179,14 @@ require a production server and additional security and recovery work.
 Screenshots are stored in docs/screenshots/.
 Earlier guides and captured outputs may describe an intermediate stage;
 this README describes the current three-service setup.
+
+## Lab 2 — Replication, Caching, and Consistency
+
+Run the five-service Lab 2 setup with `bash scripts/run-lab2.sh`.
+
+- [Design report and setup instructions](docs/lab2-design.md)
+- [Three-page design report (PDF)](docs/lab2-design.pdf)
+- [Performance results and plot](docs/lab2-performance.md)
+- [Concurrent purchase output](docs/lab2-concurrency.txt)
+- [Clean-start verification](docs/lab2-runner-check.txt)
+- [Final test output](docs/lab2-final-tests.txt)

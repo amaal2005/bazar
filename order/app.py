@@ -1,5 +1,6 @@
 """Order Service for Bazar.com."""
 
+import hmac
 import os
 import re
 import sqlite3
@@ -8,7 +9,7 @@ from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 
 import requests
-from flask import Flask, jsonify
+from flask import Flask, Response, jsonify, request
 from werkzeug.exceptions import HTTPException
 
 from database import get_connection, init_db
@@ -20,6 +21,18 @@ CATALOG_URL = os.environ.get(
     "CATALOG_URL",
     "http://localhost:5001"
 ).rstrip("/")
+
+ORDER_PRIMARY_URL = os.environ.get("ORDER_PRIMARY_URL", "").rstrip("/")
+ORDER_PEER_URL = os.environ.get("ORDER_PEER_URL", "").rstrip("/")
+ORDER_REPLICATION_TOKEN = os.environ.get("ORDER_REPLICATION_TOKEN", "")
+
+if ORDER_PEER_URL and (ORDER_PRIMARY_URL or not ORDER_REPLICATION_TOKEN):
+    raise RuntimeError("Order peer requires a token and a primary role.")
+
+
+class OrderReplicationError(Exception):
+    """The order peer did not confirm the record."""
+
 
 TIMEOUT = 5
 
@@ -155,6 +168,108 @@ def health():
     })
 
 
+def forward_purchase(book_id):
+    """Route purchases received by the second instance to the primary."""
+    try:
+        response = requests.post(
+            f"{ORDER_PRIMARY_URL}/purchase/{book_id}",
+            timeout=10,
+            allow_redirects=False,
+        )
+    except requests.Timeout:
+        return error_response("UPSTREAM_TIMEOUT", "Order primary timed out.", 504)
+    except requests.RequestException:
+        return error_response(
+            "SERVICE_UNAVAILABLE", "Order primary is unavailable.", 503
+        )
+
+    return Response(
+        response.content, status=response.status_code, mimetype="application/json"
+    )
+
+
+def replicate_order(order_id, book_id, title, price_cents, created_at):
+    """Send the exact stored order to the second instance."""
+    try:
+        response = requests.put(
+            f"{ORDER_PEER_URL}/internal/replication/orders/{order_id}",
+            headers={"X-Replication-Token": ORDER_REPLICATION_TOKEN},
+            json={
+                "item_id": book_id,
+                "title": title,
+                "price_cents": price_cents,
+                "created_at": created_at,
+            },
+            timeout=3,
+            allow_redirects=False,
+        )
+    except requests.RequestException as error:
+        raise OrderReplicationError("Order peer did not respond.") from error
+
+    if response.status_code != 204:
+        raise OrderReplicationError(f"Order peer returned HTTP {response.status_code}.")
+
+
+@app.put("/internal/replication/orders/<int:order_id>")
+def apply_replica_order(order_id):
+    """Save the same order ID, accepting identical replays."""
+    if not ORDER_PRIMARY_URL:
+        return error_response("ROUTE_NOT_FOUND", "Replica route is unavailable.", 404)
+
+    token = request.headers.get("X-Replication-Token", "")
+    if not ORDER_REPLICATION_TOKEN or not hmac.compare_digest(
+        token.encode("utf-8"), ORDER_REPLICATION_TOKEN.encode("utf-8")
+    ):
+        return error_response("FORBIDDEN", "Invalid replication credentials.", 403)
+
+    data = request.get_json(silent=True)
+    limit = 9223372036854775807
+    if (
+        not 1 <= order_id <= limit
+        or not isinstance(data, dict)
+        or set(data) != {"item_id", "title", "price_cents", "created_at"}
+        or type(data["item_id"]) is not int
+        or not 1 <= data["item_id"] <= limit
+        or type(data["price_cents"]) is not int
+        or not 0 <= data["price_cents"] <= limit
+        or not isinstance(data["title"], str)
+        or not data["title"]
+        or not isinstance(data["created_at"], str)
+        or not data["created_at"]
+    ):
+        return error_response("INVALID_REQUEST", "Invalid order record.", 400)
+
+    values = (data["item_id"], data["title"], 1, data["price_cents"], data["created_at"])
+    try:
+        with closing(get_connection()) as connection:
+            with connection:
+                connection.execute(
+                    """
+                    INSERT INTO orders
+                        (order_id, item_id, title, quantity, price_cents, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(order_id) DO NOTHING
+                    """,
+                    (order_id, *values),
+                )
+                stored = connection.execute(
+                    """
+                    SELECT item_id, title, quantity, price_cents, created_at
+                    FROM orders WHERE order_id = ?
+                    """,
+                    (order_id,),
+                ).fetchone()
+                if tuple(stored) != values:
+                    return error_response(
+                        "ORDER_CONFLICT", "Order ID already has different data.", 409
+                    )
+    except sqlite3.DatabaseError:
+        app.logger.exception("Order replica database error.")
+        return error_response("SERVICE_UNAVAILABLE", "Could not replicate order.", 503)
+
+    return "", 204
+
+
 @app.post("/purchase/<item_id>")
 def purchase(item_id):
 
@@ -166,6 +281,9 @@ def purchase(item_id):
             "Item id must be a positive integer.",
             400
         )
+
+    if ORDER_PRIMARY_URL:
+        return forward_purchase(book_id)
 
     # Step 1: Get book information from Catalog.
     response, error = call_catalog(
@@ -272,6 +390,17 @@ def purchase(item_id):
 
                 order_id = cursor.lastrowid
 
+                if ORDER_PEER_URL:
+                    replicate_order(
+                        order_id, book_id, updated_book["title"], price_cents, created_at
+                    )
+
+    except OrderReplicationError:
+        app.logger.exception("Order replication failed after Catalog update.")
+        return error_response(
+            "SERVICE_UNAVAILABLE", "Order replica did not confirm the record.", 503
+        )
+
     except sqlite3.OperationalError as error:
         app.logger.exception("Database operation failed.")
         sqlite_code = getattr(error, "sqlite_errorcode", None)
@@ -338,6 +467,6 @@ def handle_http_error(error):
 if __name__ == "__main__":
     app.run(
         host="0.0.0.0",
-        port=5002,
+        port=int(os.environ.get("ORDER_PORT", "5002")),
         threaded=True
     )

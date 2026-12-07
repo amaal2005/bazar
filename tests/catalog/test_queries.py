@@ -32,6 +32,7 @@ def test_search_distributed_systems():
             "title": "How to get a good grade in DOS in 40 minutes a day.",
         },
         {"id": 2, "title": "RPCs for Noobs."},
+        {"id": 5, "title": "How to finish Project 3 on time"},
     ]
 
 
@@ -44,6 +45,8 @@ def test_search_undergraduate_school():
             "title": "Xen and the Art of Surviving Undergraduate School.",
         },
         {"id": 4, "title": "Cooking for the Impatient Undergrad."},
+        {"id": 6, "title": "Why theory classes are so hard."},
+        {"id": 7, "title": "Spring in the Pioneer Valley"},
     ]
 
 
@@ -56,7 +59,7 @@ def test_search_unknown_topic():
 def test_search_normalizes_topic():
     response = get("/search/%20DISTRIBUTED%20SYSTEMS%20")
     assert response.status_code == 200
-    assert [book["id"] for book in response.json()] == [1, 2]
+    assert [book["id"] for book in response.json()] == [1, 2, 5]
 
 
 def test_book_info():
