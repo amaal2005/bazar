@@ -35,8 +35,10 @@ successful writes dependent on the peer.
 ## Cache consistency and evaluation
 
 Frontend caches up to 128 successful book lookup responses in memory,
-using least recently used eviction. Search results, purchases, and
-failed lookups are not cached. CACHE_ENABLED=0 disables lookup storage
+using least recently used eviction. The cache targets recent item lookups
+by ID (stock and price). Search lists go straight to Catalog because they
+have a different topic-based key. Purchases and failed lookups also bypass
+cache storage. CACHE_ENABLED=0 disables lookup storage
 while leaving update coordination enabled.
 
 Before changing a book, the primary Catalog sends a begin notification.
@@ -54,14 +56,15 @@ Order databases contained the same new order. The first lookup afterward
 was a cache miss and returned zero. The separate clean-start check and
 the 48-test suite also passed.
 
-The measurements used five local Flask processes under Ubuntu on WSL 2.
-Over 100 lookups per mode, mean latency was 1.778 ms for warm hits and
-4.303 ms with caching disabled, a 58.7% reduction. Over 30 purchases per
-mode, mean latency was 72.845 ms with caching and 69.712 ms without.
-The first cache miss following a purchase averaged 4.858 ms. Across
-30 updates, the two invalidation notifications together averaged
-3.703 ms. These are local measurements from one run per mode.
-See lab2-performance.md for the full table, plots, and raw outputs.
+The original WSL run measured 1.778 ms for warm lookups, 4.303 ms
+uncached, and 3.703 ms for both invalidation notifications together.
+In a separate follow-up environment, three fresh local runs per mode
+gave lookup means of 1.205 ± 0.203 ms with caching and
+2.581 ± 0.183 ms without. Purchase times were
+12.534 ± 0.417 ms and 12.599 ± 1.534 ms,
+respectively. The reported spread is the sample standard deviation
+of run means. Lookup latency fell in every pair. The purchase results
+do not establish a stable effect. See lab2-performance.md for raw data.
 
 <!-- pagebreak -->
 
@@ -94,13 +97,17 @@ curl -si http://127.0.0.1:5100/info/5
 Run the tests with CATALOG_URL=http://127.0.0.1:5101 followed by
 .venv/bin/python -m pytest tests -q. Stop the launcher with Ctrl+C.
 Each launcher run creates fresh databases. To disable lookup caching,
-launch with CACHE_ENABLED=0 bash scripts/run-lab2.sh. The optional
-Docker packaging was not used for Lab 2.
+launch with CACHE_ENABLED=0 bash scripts/run-lab2.sh. Alternatively, run
+docker compose -f compose.lab2.yaml up --build --wait. It publishes the
+same Frontend port and uses persistent, separate SQLite volumes.
+
+### Known limits under failure
 
 The primary and peer commits are separate. A crash or lost response
-between them can leave the replicas out of sync. A lost end notification
-can leave reads blocked until recovery, and the in-memory coordination
-state does not survive a Frontend restart. Catalog decrements and Order
+between them can leave the replicas out of sync. If the end notification is lost after commit, the Frontend can keep
+returning HTTP 503 for that book. There is no automatic release or
+failover. A Frontend restart clears its in-memory state, so operators
+should verify replica agreement before reopening traffic. Catalog decrements and Order
 inserts are separate transactions, so an interrupted purchase may
 leave reduced stock without a confirmed order. Automatic failover and
 reconciliation are outside this implementation. Future work could use

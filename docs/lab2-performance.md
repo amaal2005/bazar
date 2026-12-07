@@ -34,3 +34,21 @@ Raw outputs: [cache enabled](lab2-cache-on.txt),
 [cache disabled](lab2-cache-off.txt),
 [invalidation timing](lab2-invalidation-timing.txt), and
 [concurrent purchase](lab2-concurrency.txt).
+
+## Follow-up reproducibility check
+
+A separate Linux review environment ran three fresh deployments per cache mode
+using the Bash launcher. Each run measured 100 lookup requests, 30 purchases,
+and 30 first reads after purchases. The order of the cache modes alternated
+by trial. The table reports the mean and sample standard deviation of three
+run means. The original measurements and figure above describe the WSL run.
+
+| Metric | Cache on (ms) | Cache off (ms) |
+|---|---:|---:|
+| Lookup | 1.205 ± 0.203 | 2.581 ± 0.183 |
+| Purchase | 12.534 ± 0.417 | 12.599 ± 1.534 |
+| First read after purchase | 2.933 ± 0.237 | 3.088 ± 0.522 |
+
+Warm lookups were faster in all three paired trials. Purchase timings overlap
+and vary across runs, so the original 3.133 ms difference does not establish a
+cache effect on purchases. [Per-run data](lab2-repeated-benchmarks.csv).
