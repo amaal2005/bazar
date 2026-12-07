@@ -1,4 +1,0 @@
-Cache enabled
-Query HIT:       n=100, mean=1.778 ms
-Purchase:        n=30, mean=72.845 ms
-First read MISS: n=30, mean=4.858 ms

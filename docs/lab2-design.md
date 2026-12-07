@@ -56,9 +56,8 @@ Order databases contained the same new order. The first lookup afterward
 was a cache miss and returned zero. The separate clean-start check and
 the 48-test suite also passed.
 
-The original WSL run measured 1.778 ms for warm lookups, 4.303 ms
-uncached, and 3.703 ms for both invalidation notifications together.
-In a separate follow-up environment, three fresh local runs per mode
+A separate WSL run measured 3.703 ms for both invalidation notifications
+together. Three fresh local Linux runs per cache mode
 gave lookup means of 1.205 ± 0.203 ms with caching and
 2.581 ± 0.183 ms without. Purchase times were
 12.534 ± 0.417 ms and 12.599 ± 1.534 ms,
