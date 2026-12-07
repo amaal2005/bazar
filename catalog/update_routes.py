@@ -1,5 +1,6 @@
 """Atomic catalog updates."""
 
+import hmac
 import json
 import os
 import sqlite3
@@ -11,6 +12,10 @@ from urllib.request import Request, urlopen
 from flask import Response, jsonify, request
 
 from database import get_connection
+
+
+class ReplicationError(Exception):
+    """The peer did not confirm the catalog update."""
 
 
 def register_update_routes(app):
@@ -43,6 +48,78 @@ def register_update_routes(app):
                 )
         except (URLError, TimeoutError):
             return fail("SERVICE_UNAVAILABLE", "Catalog primary did not respond.", 503)
+
+    replication_token = os.environ.get("CATALOG_REPLICATION_TOKEN", "")
+
+    peer_url = os.environ.get("CATALOG_PEER_URL", "").rstrip("/")
+    if peer_url and (primary_url or not replication_token):
+        raise RuntimeError("Catalog peer requires a token and a primary role.")
+
+    def replicate_book(book_id, quantity, price_cents):
+        """Send the new absolute values while the primary serializes writes."""
+        payload = {"quantity": quantity, "price_cents": price_cents}
+        upstream = Request(
+            f"{peer_url}/internal/replication/books/{book_id}",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "X-Replication-Token": replication_token,
+            },
+            method="PUT",
+        )
+
+        try:
+            with urlopen(upstream, timeout=3) as response:
+                if response.status != 204:
+                    raise ReplicationError("Replica did not confirm the update.")
+        except HTTPError as error:
+            with error:
+                raise ReplicationError(f"Replica returned HTTP {error.code}.") from error
+        except (URLError, TimeoutError) as error:
+            raise ReplicationError("Replica did not respond.") from error
+
+    @app.put("/internal/replication/books/<int:book_id>")
+    def apply_replica_update(book_id):
+        """Apply the primary's inventory and price to this replica."""
+        if not primary_url:
+            return fail("ROUTE_NOT_FOUND", "Replica route is unavailable.", 404)
+
+        provided_token = request.headers.get("X-Replication-Token", "")
+        if not replication_token or not hmac.compare_digest(
+            provided_token.encode("utf-8"), replication_token.encode("utf-8")
+        ):
+            return fail("FORBIDDEN", "Invalid replication credentials.", 403)
+
+        data = request.get_json(silent=True)
+        if (
+            not isinstance(data, dict)
+            or set(data) != {"quantity", "price_cents"}
+            or not 1 <= book_id <= 9223372036854775807
+            or any(
+                type(value) is not int or not 0 <= value <= 9223372036854775807
+                for value in data.values()
+            )
+        ):
+            return fail("INVALID_REQUEST", "Invalid replica update.", 400)
+
+        try:
+            with closing(get_connection()) as connection:
+                with connection:
+                    result = connection.execute(
+                        """
+                        UPDATE books
+                        SET quantity = ?, price_cents = ?
+                        WHERE id = ?
+                        """,
+                        (data["quantity"], data["price_cents"], book_id),
+                    )
+                    if result.rowcount == 0:
+                        return fail("BOOK_NOT_FOUND", "Book does not exist.", 404)
+        except sqlite3.DatabaseError:
+            app.logger.exception("Replica update failed")
+            return fail("SERVICE_UNAVAILABLE", "Replica update failed.", 503)
+
+        return "", 204
 
     @app.patch("/update/<item_id>")
     def update(item_id):
@@ -161,8 +238,17 @@ def register_update_routes(app):
                     book = dict(updated)
                     book["price"] = book.pop("price_cents") / 100
 
+                    if peer_url:
+                        replicate_book(book_id, quantity, new_price)
+
                 # Only return success after COMMIT completes.
                 return jsonify(book)
+
+        except ReplicationError:
+            app.logger.exception("Catalog replication failed")
+            return fail(
+                "SERVICE_UNAVAILABLE", "Catalog replica did not confirm the update.", 503
+            )
 
         except sqlite3.OperationalError as error:
             app.logger.exception("Catalog update failed")
