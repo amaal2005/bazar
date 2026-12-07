@@ -3,6 +3,7 @@
 import hmac
 import os
 from collections import OrderedDict
+from itertools import cycle
 from threading import Lock
 
 import requests
@@ -18,6 +19,20 @@ CATALOG_URL = os.environ.get(
 ORDER_URL = os.environ.get(
     "ORDER_URL", "http://localhost:5002"
 ).rstrip("/")
+
+
+def replica_urls(variable):
+    """Read a comma-separated list of backend addresses."""
+    return tuple(
+        url.strip().rstrip("/")
+        for url in os.environ.get(variable, "").split(",")
+        if url.strip()
+    )
+
+
+catalog_replicas = cycle(enumerate(replica_urls("CATALOG_URLS"), start=1))
+order_replicas = cycle(enumerate(replica_urls("ORDER_URLS"), start=1))
+replica_lock = Lock()
 
 
 CACHE_ENABLED = os.environ.get("CACHE_ENABLED", "0") == "1"
@@ -93,6 +108,15 @@ def forward(method, base_url, path, success_status):
     )
 
 
+def forward_to_replica(method, replicas, default_url, path, success_status):
+    """Select one replica and send the request once."""
+    with replica_lock:
+        replica_number, url = next(replicas, (1, default_url))
+    response, status = forward(method, url, path, success_status)
+    response.headers["X-Backend-Replica"] = str(replica_number)
+    return response, status
+
+
 @app.get("/health")
 def health():
     return jsonify({"status": "ok", "service": "frontend"})
@@ -100,8 +124,8 @@ def health():
 
 @app.get("/search/<topic>")
 def search(topic):
-    return forward(
-        "GET", CATALOG_URL, f"/search/{quote(topic, safe='')}", 200
+    return forward_to_replica(
+        "GET", catalog_replicas, CATALOG_URL, f"/search/{quote(topic, safe='')}", 200
     )
 
 
@@ -154,7 +178,9 @@ def info(item_id):
         or len(item_id) > 19
         or not 1 <= int(item_id) <= 9223372036854775807
     ):
-        return forward("GET", CATALOG_URL, path, 200)
+        return forward_to_replica(
+            "GET", catalog_replicas, CATALOG_URL, path, 200
+        )
 
     book_id = int(item_id)
     with info_cache_lock:
@@ -168,7 +194,9 @@ def info(item_id):
             response.headers["X-Cache"] = "HIT"
             return response
 
-    response, status = forward("GET", CATALOG_URL, path, 200)
+    response, status = forward_to_replica(
+        "GET", catalog_replicas, CATALOG_URL, path, 200
+    )
 
     with info_cache_lock:
         if book_id in book_updates or generation != cache_generation:
@@ -187,8 +215,8 @@ def info(item_id):
 @app.post("/purchase/<item_id>")
 def purchase(item_id):
     # Never retry purchases: a lost reply can hide a completed purchase.
-    return forward(
-        "POST", ORDER_URL, f"/purchase/{quote(item_id, safe='')}", 201
+    return forward_to_replica(
+        "POST", order_replicas, ORDER_URL, f"/purchase/{quote(item_id, safe='')}", 201
     )
 
 
