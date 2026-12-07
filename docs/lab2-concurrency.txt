@@ -1,0 +1,7 @@
+Before purchases: cache HIT, quantity 1
+Order replica 2: HTTP 409 {'error': {'code': 'OUT_OF_STOCK', 'message': 'Book is out of stock.'}}
+Order replica 1: HTTP 201 {'message': 'bought book Spring in the Pioneer Valley', 'order': {'created_at': '2026-12-07T20:42:37Z', 'item_id': 7, 'order_id': 3, 'price': 35.0, 'quantity': 1, 'title': 'Spring in the Pioneer Valley'}}
+Catalog quantities after purchases: [0, 0]
+Both databases have the same new order: 3
+After purchases: cache MISS, quantity 0
+PASS: One purchase, one OUT_OF_STOCK, synchronized replicas, fresh cache.
