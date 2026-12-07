@@ -52,3 +52,11 @@ Connection: close
 
 === catalog-replica inventory ===
 {"id":5,"price":45.0,"quantity":7,"title":"How to finish Project 3 on time","topic":"distributed systems"}
+== extra purchase (shows load balancing across order replicas)
+HTTP/1.1 201 CREATED
+X-Backend-Replica: 2
+{"message":"bought book How to finish Project 3 on time","order":{"created_at":"2026-12-07T21:31:01Z","item_id":5,"order_id":4,"price":45.0,"quantity":1,"title":"How to finish Project 3 on time"}}
+== extra purchase (shows load balancing across order replicas)
+HTTP/1.1 201 CREATED
+X-Backend-Replica: 1
+{"message":"bought book How to finish Project 3 on time","order":{"created_at":"2026-12-07T21:31:17Z","item_id":5,"order_id":5,"price":45.0,"quantity":1,"title":"How to finish Project 3 on time"}}
