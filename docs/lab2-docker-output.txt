@@ -1,0 +1,54 @@
+Docker Compose version v5.6.1
+NAME                           IMAGE                        COMMAND           SERVICE           CREATED         STATUS                   PORTS
+bazar-lab2-catalog-1           bazar-lab2-catalog           "python app.py"   catalog           2 minutes ago   Up 2 minutes (healthy)   5001/tcp
+bazar-lab2-catalog-replica-1   bazar-lab2-catalog-replica   "python app.py"   catalog-replica   2 minutes ago   Up 2 minutes (healthy)   5001/tcp
+bazar-lab2-frontend-1          bazar-lab2-frontend          "python app.py"   frontend          2 minutes ago   Up 2 minutes (healthy)   127.0.0.1:5100->5000/tcp
+bazar-lab2-order-1             bazar-lab2-order             "python app.py"   order             2 minutes ago   Up 2 minutes (healthy)   5002/tcp
+bazar-lab2-order-replica-1     bazar-lab2-order-replica     "python app.py"   order-replica     2 minutes ago   Up 2 minutes (healthy)   5002/tcp
+=== First lookup ===
+HTTP/1.1 200 OK
+Server: Werkzeug/3.1.9 Python/3.12.16
+Date: Mon, 07 Dec 2026 21:25:09 GMT
+Content-Type: application/json
+Content-Length: 107
+X-Backend-Replica: 1
+X-Cache: MISS
+Connection: close
+
+{"id":5,"price":45.0,"quantity":8,"title":"How to finish Project 3 on time","topic":"distributed systems"}
+=== Repeated lookup ===
+HTTP/1.1 200 OK
+Server: Werkzeug/3.1.9 Python/3.12.16
+Date: Mon, 07 Dec 2026 21:25:09 GMT
+Content-Type: application/json
+Content-Length: 107
+X-Cache: HIT
+Connection: close
+
+{"id":5,"price":45.0,"quantity":8,"title":"How to finish Project 3 on time","topic":"distributed systems"}
+=== Purchase ===
+HTTP/1.1 201 CREATED
+Server: Werkzeug/3.1.9 Python/3.12.16
+Date: Mon, 07 Dec 2026 21:25:10 GMT
+Content-Type: application/json
+Content-Length: 197
+X-Backend-Replica: 1
+Connection: close
+
+{"message":"bought book How to finish Project 3 on time","order":{"created_at":"2026-12-07T21:25:10Z","item_id":5,"order_id":3,"price":45.0,"quantity":1,"title":"How to finish Project 3 on time"}}
+=== First lookup after purchase ===
+HTTP/1.1 200 OK
+Server: Werkzeug/3.1.9 Python/3.12.16
+Date: Mon, 07 Dec 2026 21:25:10 GMT
+Content-Type: application/json
+Content-Length: 107
+X-Backend-Replica: 2
+X-Cache: MISS
+Connection: close
+
+{"id":5,"price":45.0,"quantity":7,"title":"How to finish Project 3 on time","topic":"distributed systems"}
+=== catalog inventory ===
+{"id":5,"price":45.0,"quantity":7,"title":"How to finish Project 3 on time","topic":"distributed systems"}
+
+=== catalog-replica inventory ===
+{"id":5,"price":45.0,"quantity":7,"title":"How to finish Project 3 on time","topic":"distributed systems"}

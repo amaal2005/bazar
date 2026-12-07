@@ -100,7 +100,7 @@ Run the tests with CATALOG_URL=http://127.0.0.1:5101 followed by
 Each launcher run creates fresh databases. To disable lookup caching,
 launch with CACHE_ENABLED=0 bash scripts/run-lab2.sh. Alternatively, run
 docker compose -f compose.lab2.yaml up --build --wait. It publishes the
-same Frontend port and uses persistent, separate SQLite volumes.
+same Frontend port and uses persistent, separate SQLite volumes. The Docker smoke test reached healthy status for all five services and verified MISS, HIT, HTTP 201, then MISS. Both Catalog copies reported stock 7 after the purchase reduced it from 8. See lab2-docker-output.txt.
 
 ### Known limits under failure
 

@@ -211,4 +211,5 @@ the repository history.
 - [Performance results and plot](docs/lab2-performance.md)
 - [Concurrent purchase output](docs/lab2-concurrency.txt)
 - [Clean-start verification](docs/lab2-runner-check.txt)
+- [Docker smoke test output](docs/lab2-docker-output.txt)
 - [Final test output](docs/lab2-final-tests.txt)
