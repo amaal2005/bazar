@@ -1,10 +1,14 @@
 """Atomic catalog updates."""
 
+import json
+import os
 import sqlite3
 from contextlib import closing
 from decimal import Decimal, InvalidOperation
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
 
-from flask import jsonify, request
+from flask import Response, jsonify, request
 
 from database import get_connection
 
@@ -16,6 +20,29 @@ def register_update_routes(app):
         return jsonify({
             "error": {"code": code, "message": message}
         }), status
+
+    primary_url = os.environ.get("CATALOG_PRIMARY_URL", "").rstrip("/")
+
+    def forward_update(book_id, data):
+        """Send follower writes to the primary for serialization."""
+        upstream = Request(
+            f"{primary_url}/update/{book_id}",
+            data=json.dumps(data).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="PATCH",
+        )
+        try:
+            with urlopen(upstream, timeout=10) as response:
+                return Response(
+                    response.read(), status=response.status, mimetype="application/json"
+                )
+        except HTTPError as error:
+            with error:
+                return Response(
+                    error.read(), status=error.code, mimetype="application/json"
+                )
+        except (URLError, TimeoutError):
+            return fail("SERVICE_UNAVAILABLE", "Catalog primary did not respond.", 503)
 
     @app.patch("/update/<item_id>")
     def update(item_id):
@@ -79,6 +106,9 @@ def register_update_routes(app):
                 price_cents = int(cents)
             except (InvalidOperation, ValueError, OverflowError):
                 return fail("INVALID_REQUEST", "Invalid price.", 400)
+
+        if primary_url:
+            return forward_update(book_id, data)
 
         try:
             with closing(get_connection()) as connection:
