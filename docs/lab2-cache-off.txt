@@ -1,0 +1,4 @@
+Cache disabled
+Query uncached:      n=100, mean=4.303 ms
+Purchase:            n=30, mean=69.712 ms
+First read after buy: n=30, mean=4.487 ms

@@ -1,0 +1,5 @@
+Fresh lookup: MISS then HIT, quantity 10
+bought book How to finish Project 3 on time
+After purchase: MISS, quantity 9
+Both Catalog replicas: [9, 9]
+PASS: Clean startup, lookup caching, purchase, and invalidation.

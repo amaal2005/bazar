@@ -7,6 +7,7 @@ import sqlite3
 from contextlib import closing
 from decimal import Decimal, InvalidOperation
 from threading import Lock
+from time import perf_counter
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 from uuid import uuid4
@@ -258,7 +259,9 @@ def register_update_routes(app):
                         )
 
                         if cache_url:
+                            started = perf_counter()
                             notify_cache(book_id, "begin", operation)
+                            begin_ms = (perf_counter() - started) * 1000
 
                         connection.execute(
                             """
@@ -280,11 +283,17 @@ def register_update_routes(app):
                         if peer_url:
                             replicate_book(book_id, quantity, new_price)
 
+                    response = jsonify(book)
                     if cache_url:
+                        started = perf_counter()
                         notify_cache(book_id, "end", operation)
+                        end_ms = (perf_counter() - started) * 1000
+                        response.headers["Server-Timing"] = (
+                            f"cache-begin;dur={begin_ms:.3f}, cache-end;dur={end_ms:.3f}"
+                        )
 
                     # Only return success after COMMIT completes.
-                    return jsonify(book)
+                    return response
 
             except CacheNotificationError:
                 app.logger.exception("Catalog cache notification failed")
