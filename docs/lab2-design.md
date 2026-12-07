@@ -56,13 +56,15 @@ Order databases contained the same new order. The first lookup afterward
 was a cache miss and returned zero. The separate clean-start check and
 the 48-test suite also passed.
 
-A separate WSL run measured 3.703 ms for both invalidation notifications
-together. Three fresh local Linux runs per cache mode
+A separate WSL experiment measured mean invalidation times of 2.232 ms
+for begin, 1.472 ms for end, and 3.703 ms combined across 30 updates.
+The latency benchmark used three fresh local Linux runs per cache mode and
 gave lookup means of 1.205 ± 0.203 ms with caching and
 2.581 ± 0.183 ms without. Purchase times were
 12.534 ± 0.417 ms and 12.599 ± 1.534 ms,
 respectively. The reported spread is the sample standard deviation
-of run means. Lookup latency fell in every pair. The purchase results
+of run means. Three runs per mode give only a rough estimate of
+run-to-run variability. Lookup latency fell in every pair. The purchase results
 do not establish a stable effect. See lab2-performance.md for raw data.
 
 <!-- pagebreak -->

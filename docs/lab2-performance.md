@@ -12,7 +12,8 @@ Invalidation remained enabled in both modes.
 | Purchase | 30 | 12.534 ± 0.417 | 12.599 ± 1.534 |
 | First read after purchase | 30 | 2.933 ± 0.237 | 3.088 ± 0.522 |
 
-Values are mean ± sample standard deviation across the three run means.
+Values are mean ± sample standard deviation across the three run means. With only three runs per mode,
+the standard deviation is a rough estimate of run-to-run variability.
 Warm lookups were about 53% faster with caching. Purchase times varied
 across trials, with no clear difference between modes. The first read
 following a purchase was a verified cache miss in cache-on runs.
