@@ -6,8 +6,10 @@ import os
 import sqlite3
 from contextlib import closing
 from decimal import Decimal, InvalidOperation
+from threading import Lock
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
+from uuid import uuid4
 
 from flask import Response, jsonify, request
 
@@ -16,6 +18,10 @@ from database import get_connection
 
 class ReplicationError(Exception):
     """The peer did not confirm the catalog update."""
+
+
+class CacheNotificationError(Exception):
+    """The Frontend did not confirm the cache notification."""
 
 
 def register_update_routes(app):
@@ -54,6 +60,34 @@ def register_update_routes(app):
     peer_url = os.environ.get("CATALOG_PEER_URL", "").rstrip("/")
     if peer_url and (primary_url or not replication_token):
         raise RuntimeError("Catalog peer requires a token and a primary role.")
+
+    cache_url = os.environ.get("CACHE_FRONTEND_URL", "").rstrip("/")
+    cache_token = os.environ.get("CACHE_UPDATE_TOKEN", "")
+    if cache_url and (primary_url or not cache_token):
+        raise RuntimeError("Cache notifications require a token and a primary role.")
+
+    write_lock = Lock()
+
+    def notify_cache(book_id, phase, operation):
+        """Send a begin or end notification for one catalog write."""
+        upstream = Request(
+            f"{cache_url}/internal/cache/books/{book_id}/{phase}",
+            data=json.dumps({"operation": operation}).encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "X-Cache-Token": cache_token,
+            },
+            method="PUT",
+        )
+        try:
+            with urlopen(upstream, timeout=2) as response:
+                if response.status != 204:
+                    raise CacheNotificationError("Unexpected cache response.")
+        except HTTPError as error:
+            with error:
+                raise CacheNotificationError(f"Cache returned HTTP {error.code}.") from error
+        except (URLError, TimeoutError) as error:
+            raise CacheNotificationError("Cache did not respond.") from error
 
     def replicate_book(book_id, quantity, price_cents):
         """Send the new absolute values while the primary serializes writes."""
@@ -187,80 +221,94 @@ def register_update_routes(app):
         if primary_url:
             return forward_update(book_id, data)
 
-        try:
-            with closing(get_connection()) as connection:
-                # The context commits on success and rolls back on failure.
-                with connection:
-                    connection.execute("BEGIN IMMEDIATE")
+        operation = uuid4().hex
+        with write_lock:
+            try:
+                with closing(get_connection()) as connection:
+                    # The context commits on success and rolls back on failure.
+                    with connection:
+                        connection.execute("BEGIN IMMEDIATE")
 
-                    current = connection.execute(
-                        "SELECT * FROM books WHERE id = ?",
-                        (book_id,),
-                    ).fetchone()
+                        current = connection.execute(
+                            "SELECT * FROM books WHERE id = ?",
+                            (book_id,),
+                        ).fetchone()
 
-                    if current is None:
-                        return fail(
-                            "BOOK_NOT_FOUND", "Book does not exist.", 404
+                        if current is None:
+                            return fail(
+                                "BOOK_NOT_FOUND", "Book does not exist.", 404
+                            )
+
+                        quantity = current["quantity"] + delta
+
+                        if quantity < 0:
+                            return fail(
+                                "OUT_OF_STOCK", "Book is out of stock.", 409
+                            )
+
+                        if quantity > 9223372036854775807:
+                            return fail(
+                                "INVALID_REQUEST", "Quantity is too large.", 400
+                            )
+
+                        new_price = (
+                            current["price_cents"]
+                            if price_cents is None
+                            else price_cents
                         )
 
-                    quantity = current["quantity"] + delta
+                        if cache_url:
+                            notify_cache(book_id, "begin", operation)
 
-                    if quantity < 0:
-                        return fail(
-                            "OUT_OF_STOCK", "Book is out of stock.", 409
+                        connection.execute(
+                            """
+                            UPDATE books
+                            SET quantity = ?, price_cents = ?
+                            WHERE id = ?
+                            """,
+                            (quantity, new_price, book_id),
                         )
 
-                    if quantity > 9223372036854775807:
-                        return fail(
-                            "INVALID_REQUEST", "Quantity is too large.", 400
-                        )
+                        # Read the purchase price before committing.
+                        updated = connection.execute(
+                            "SELECT * FROM books WHERE id = ?",
+                            (book_id,),
+                        ).fetchone()
+                        book = dict(updated)
+                        book["price"] = book.pop("price_cents") / 100
 
-                    new_price = (
-                        current["price_cents"]
-                        if price_cents is None
-                        else price_cents
-                    )
+                        if peer_url:
+                            replicate_book(book_id, quantity, new_price)
 
-                    connection.execute(
-                        """
-                        UPDATE books
-                        SET quantity = ?, price_cents = ?
-                        WHERE id = ?
-                        """,
-                        (quantity, new_price, book_id),
-                    )
+                    if cache_url:
+                        notify_cache(book_id, "end", operation)
 
-                    # Read the purchase price before committing.
-                    updated = connection.execute(
-                        "SELECT * FROM books WHERE id = ?",
-                        (book_id,),
-                    ).fetchone()
-                    book = dict(updated)
-                    book["price"] = book.pop("price_cents") / 100
+                    # Only return success after COMMIT completes.
+                    return jsonify(book)
 
-                    if peer_url:
-                        replicate_book(book_id, quantity, new_price)
-
-                # Only return success after COMMIT completes.
-                return jsonify(book)
-
-        except ReplicationError:
-            app.logger.exception("Catalog replication failed")
-            return fail(
-                "SERVICE_UNAVAILABLE", "Catalog replica did not confirm the update.", 503
-            )
-
-        except sqlite3.OperationalError as error:
-            app.logger.exception("Catalog update failed")
-            if getattr(error, "sqlite_errorcode", None) in (
-                sqlite3.SQLITE_BUSY,
-                sqlite3.SQLITE_LOCKED,
-            ):
+            except CacheNotificationError:
+                app.logger.exception("Catalog cache notification failed")
                 return fail(
-                    "SERVICE_UNAVAILABLE", "Database is busy.", 503
+                    "SERVICE_UNAVAILABLE", "Cache did not confirm the notification.", 503
                 )
-            return fail("INTERNAL_ERROR", "Catalog update failed.", 500)
 
-        except sqlite3.DatabaseError:
-            app.logger.exception("Catalog database failure")
-            return fail("INTERNAL_ERROR", "Catalog update failed.", 500)
+            except ReplicationError:
+                app.logger.exception("Catalog replication failed")
+                return fail(
+                    "SERVICE_UNAVAILABLE", "Catalog replica did not confirm the update.", 503
+                )
+
+            except sqlite3.OperationalError as error:
+                app.logger.exception("Catalog update failed")
+                if getattr(error, "sqlite_errorcode", None) in (
+                    sqlite3.SQLITE_BUSY,
+                    sqlite3.SQLITE_LOCKED,
+                ):
+                    return fail(
+                        "SERVICE_UNAVAILABLE", "Database is busy.", 503
+                    )
+                return fail("INTERNAL_ERROR", "Catalog update failed.", 500)
+
+            except sqlite3.DatabaseError:
+                app.logger.exception("Catalog database failure")
+                return fail("INTERNAL_ERROR", "Catalog update failed.", 500)
