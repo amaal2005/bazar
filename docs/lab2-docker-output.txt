@@ -60,3 +60,4 @@ X-Backend-Replica: 2
 HTTP/1.1 201 CREATED
 X-Backend-Replica: 1
 {"message":"bought book How to finish Project 3 on time","order":{"created_at":"2026-12-07T21:31:17Z","item_id":5,"order_id":5,"price":45.0,"quantity":1,"title":"How to finish Project 3 on time"}}
+Note: the two extra purchases above lowered stock from 7 to 5; they only demonstrate load balancing.
