@@ -1,9 +1,19 @@
 # Bazar.com — Distributed Bookstore
 
-Distributed and Operating Systems — Fall 2026 — Lab 1.
+Distributed and Operating Systems — Fall 2026.
 
-A four-book online store built with Python, Flask, SQLite, and
-HTTP REST microservices.
+Bazar uses Python, Flask, SQLite, and HTTP REST. The Lab 2 branch adds
+three titles to the original four-book catalog.
+
+| Setup | Start from the repository root | Frontend |
+|---|---|---|
+| Lab 1 topology (three services) | `docker compose up --build` | `http://localhost:5000` |
+| Lab 2 with containers (five services) | `docker compose -f compose.lab2.yaml up --build --wait` | `http://localhost:5100` |
+| Lab 2 on Linux/WSL (five processes) | `bash scripts/run-lab2.sh` | `http://localhost:5100` |
+
+The original `compose.yaml` launches the Lab 1 topology. To run the original
+four-book submission itself, check out the Lab 1 branch. The sections through
+the Lab 2 heading describe the original topology and its test commands.
 
 ## Architecture
 
@@ -182,7 +192,19 @@ this README describes the current three-service setup.
 
 ## Lab 2 — Replication, Caching, and Consistency
 
-Run the five-service Lab 2 setup with `bash scripts/run-lab2.sh`.
+The two Lab 2 launch options share port 5100, so run one at a time.
+Compose keeps four separate SQLite volumes and exposes only the Frontend
+on localhost. Its default tokens are for local use. Stop it with
+`docker compose -f compose.lab2.yaml down`.
+
+For the Bash launcher, install the dependencies listed in the design report
+first. Stop it with Ctrl+C. To rerun the three benchmark trials per mode with
+ports 5100–5104 free, run
+`.venv/bin/python scripts/benchmark-lab2.py > docs/lab2-repeated-benchmarks.csv`.
+
+To inspect the Lab 2 commit history from a Git clone, run
+`git log --oneline 6e7086d..lab2/replication-cache`. GitHub source ZIPs omit
+the repository history.
 
 - [Design report and setup instructions](docs/lab2-design.md)
 - [Three-page design report (PDF)](docs/lab2-design.pdf)
